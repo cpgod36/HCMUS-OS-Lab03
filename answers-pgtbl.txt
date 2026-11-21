@@ -1,0 +1,17 @@
+Lab03 - Page Table - Nhóm 24120026_24120088_24120110
+
+==========================================================================
+Phần 1 (mục 4.1 - Tăng tốc system call) - Võ Phùng Nhật Long (24120088)
+Câu hỏi: Những system call nào khác trong xv6 có thể được tăng tốc bằng
+trang chia sẻ USYSCALL? Giải thích.
+==========================================================================
+
+TODO (Long)
+
+==========================================================================
+Phần 2 (mục 4.2 - In bảng trang) - Phan Chí Cao (24120026)
+Yêu cầu: Giải thích nội dung logic và các bit quyền của từng trang lá
+trong output của vmprint() (tham khảo Hình 3.4 sách xv6).
+==========================================================================
+
+TODO (Cao)
