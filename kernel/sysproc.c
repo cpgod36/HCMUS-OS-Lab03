@@ -71,11 +71,35 @@ sys_sleep(void)
 
 
 #ifdef LAB_PGTBL
-int
+uint64
 sys_pgaccess(void)
 {
-  // lab pgtbl: your code here.
-  return 0;
+  uint64 base, dst;
+  int npages;
+  uint64 mask = 0;
+  pagetable_t pagetable = myproc()->pagetable;
+  const uint64 accessed = PTE_V | PTE_U | PTE_A;
+
+  argaddr(0, &base);
+  argint(1, &npages);
+  argaddr(2, &dst);
+
+  if(npages <= 0 || npages > 64)
+    return -1;
+  base = PGROUNDDOWN(base);
+  if(base >= MAXVA || (uint64)npages * PGSIZE > MAXVA - base)
+    return -1;
+
+  for(int i = 0; i < npages; i++){
+    pte_t *pte = walk(pagetable, base + (uint64)i * PGSIZE, 0);
+    if(pte == 0 || (*pte & accessed) != accessed)
+      continue;
+    mask |= 1ULL << i;
+    *pte &= ~PTE_A;
+  }
+
+  // The trampoline flushes cached translations on return to user mode.
+  return copyout(pagetable, dst, (char *)&mask, (npages + 7) / 8);
 }
 #endif
 
