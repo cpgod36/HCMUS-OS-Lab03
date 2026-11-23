@@ -22,4 +22,90 @@ Yêu cầu: Giải thích nội dung logic và các bit quyền của từng tra
 trong output của vmprint() (tham khảo Hình 3.4 sách xv6).
 ==========================================================================
 
-TODO (Cao)
+1. Cách đọc một dòng PTE
+
+Giá trị PTE 64 bit: bit 0 = V (hợp lệ), 1 = R, 2 = W, 3 = X, 4 = U (user
+được truy cập), 5 = G, 6 = A (đã truy cập), 7 = D (đã ghi), 8-9 dành cho
+phần mềm, từ bit 10 trở lên là số trang vật lý (PPN). pa = (pte >> 10) << 12.
+Nên chỉ cần nhìn 10 bit thấp (ví dụ 0x...c17 -> cờ 0x017) để biết quyền.
+
+PTE có V nhưng không có R/W/X là PTE trỏ tới bảng trang cấp dưới (các dòng
+"..0", ".. ..0", "..255", ".. ..511" đều có cờ 0x001). PTE có R, W hoặc X
+là trang lá. Địa chỉ ảo của trang lá ghép từ 3 chỉ số:
+    va = (chỉ số cấp 2 << 30) | (chỉ số cấp 1 << 21) | (chỉ số cấp 0 << 12)
+
+2. Các trang lá của init
+
+Output có 2 nhánh: nhánh 0 -> 0 (va thấp, phần chương trình) và nhánh
+255 -> 511 (đỉnh không gian địa chỉ, ngay dưới MAXVA = 0x4000000000).
+
+ Chỉ số | va           | cờ    | Quyền          | Nội dung
+ -------+--------------+-------+----------------+--------------------------
+ 0      | 0x0          | 0x01b | V R X U        | text: mã lệnh + rodata
+ 1      | 0x1000       | 0x017 | V R W U        | data + bss
+ 2      | 0x2000       | 0x007 | V R W (không U)| guard page
+ 3      | 0x3000       | 0x017 | V R W U        | user stack
+ 509    | 0x3fffffd000 | 0x013 | V R U          | USYSCALL (struct usyscall)
+ 510    | 0x3fffffe000 | 0x007 | V R W (không U)| TRAPFRAME
+ 511    | 0x3ffffff000 | 0x00b | V R X (không U)| TRAMPOLINE
+
+- Trang 0 (text): segment LOAD đầu tiên của file ELF user/_init, gồm .text
+  và .rodata (kiểm tra bằng readelf -l). exec() map với quyền R, X, U theo
+  cờ "R E" của segment. Không có W nên chương trình không tự sửa được mã
+  của mình: ghi vào địa chỉ 0 sẽ gây page fault thay vì âm thầm sửa lệnh.
+
+- Trang 1 (data): segment LOAD thứ hai, gồm .data (biến toàn cục có giá
+  trị đầu, ví dụ mảng argv[] = { "sh", 0 } mà init dùng để exec shell) và
+  .bss (biến toàn cục khởi tạo 0, ví dụ base, freep của umalloc.c). Quyền
+  R, W, U, không có X nên không thể nhảy vào dữ liệu để thực thi.
+
+- Trang 2 (guard page): exec() cấp 2 trang ngay trên chương trình, rồi
+  uvmclear() xóa bit U của trang thấp hơn. PTE vẫn có V (nên vmprint in
+  ra) nhưng user không truy cập được: nếu stack tràn xuống quá 1 trang,
+  CPU báo page fault và kernel giết tiến trình, thay vì để stack ghi đè
+  lên data.
+
+- Trang 3 (user stack): trang còn lại trong 2 trang trên. exec() đã chép
+  chuỗi đối số "/init" (do initcode truyền vào) và mảng argv[] vào đỉnh
+  trang này, sp trỏ vào
+  đó. Quyền R, W, U giống data.
+
+- Trang 509 (USYSCALL, phần 4.1): trang chia sẻ giữa kernel và user, đầu
+  trang là struct usyscall chứa pid của tiến trình (init: pid = 1).
+  Quyền R và U nhưng không có W: user đọc được để ugetpid() khỏi phải gọi
+  system call, nhưng không ghi được (ghi vào sẽ gây store page fault), nên
+  không thể giả mạo pid mà kernel đã ghi.
+
+- Trang 510 (TRAPFRAME): struct trapframe của tiến trình, nơi trampoline
+  lưu 32 thanh ghi user khi vào kernel và đọc lại khi trở về; cũng chứa
+  kernel_satp, kernel_sp, kernel_trap, epc, kernel_hartid. Quyền R, W
+  nhưng không có U: chỉ code ở chế độ supervisor (trampoline) dùng, user
+  không đọc hoặc sửa được.
+
+- Trang 511 (TRAMPOLINE): mã của kernel/trampoline.S (uservec, userret).
+  pa = 0x80007000 nằm trong ảnh kernel chứ không phải trang do kalloc() cấp
+  (các trang khác có pa 0x87f..., gần PHYSTOP, do kalloc() cấp). Cùng một
+  trang vật lý được map ở cùng va trong page table của kernel và của mọi
+  tiến trình, nên code vẫn chạy tiếp được ngay sau lệnh đổi satp. Quyền
+  R, X, không có W (không ai sửa mã) và không có U (user không gọi thẳng
+  được).
+
+3. Bit A và D
+
+Không trang lá nào có bit A (0x40) hay D (0x80). vmprint() chạy bên trong
+exec(), ngay sau khi page table mới được tạo và trước khi init quay về user
+mode với page table này. Phần cứng chưa đi qua page table này lần nào nên
+chưa bật A/D. (Kernel ghi dữ liệu vào các trang này qua địa chỉ vật lý,
+không qua page table của tiến trình, nên cũng không bật A/D.)
+
+4. So với Hình 3.4 của sách xv6
+
+- Giống: text ở va 0, data ở trên text, guard page rồi stack ở trên data;
+  trapframe và trampoline ở đỉnh, đều không có U.
+- Khác:
+  + Không có heap: init chưa gọi sbrk() tại thời điểm in, p->sz = 0x4000
+    (4 trang).
+  + Có thêm trang USYSCALL (509) ngay dưới TRAPFRAME do phần 4.1 thêm vào;
+    hình trong sách không có trang này.
+  + Text và rodata dùng chung trang 0, data và bss dùng chung trang 1 vì
+    chương trình init nhỏ (mỗi segment vừa 1 trang).

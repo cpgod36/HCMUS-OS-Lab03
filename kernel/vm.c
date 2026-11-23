@@ -293,6 +293,35 @@ freewalk(pagetable_t pagetable)
   kfree((void*)pagetable);
 }
 
+// Print the valid PTEs of one page-table page, then recurse into
+// lower-level tables. depth is 1 for the root, 3 for the leaf level.
+// Walks the tree the same way as freewalk().
+static void
+vmprint_level(pagetable_t pagetable, int depth)
+{
+  for(int i = 0; i < 512; i++){
+    pte_t pte = pagetable[i];
+    if((pte & PTE_V) == 0)
+      continue;
+
+    for(int d = 0; d < depth; d++)
+      printf(" ..");
+    printf("%d: pte %p pa %p\n", i, pte, PTE2PA(pte));
+
+    // valid with no R/W/X bits: points to a lower-level page table.
+    if((pte & (PTE_R|PTE_W|PTE_X)) == 0)
+      vmprint_level((pagetable_t)PTE2PA(pte), depth + 1);
+  }
+}
+
+// Print a page table in the format required by the pgtbl lab.
+void
+vmprint(pagetable_t pagetable)
+{
+  printf("page table %p\n", pagetable);
+  vmprint_level(pagetable, 1);
+}
+
 // Free user memory pages,
 // then free page-table pages.
 void
