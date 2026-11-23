@@ -125,7 +125,7 @@ Làm theo đúng mẫu của `p->trapframe`:
 
 ### 4.4. `pgaccess` — cho bài 4.3
 
-- Chữ ký có sẵn: user `int pgaccess(void *base, int len, void *mask);`, kernel `int sys_pgaccess(void)` (stub trong `kernel/sysproc.c`).
+- Chữ ký có sẵn: user `int pgaccess(void *base, int len, void *mask);`, kernel `uint64 sys_pgaccess(void)` (`kernel/sysproc.c`; stub gốc của MIT ghi `int`, lệch với `extern uint64` trong `syscall.c`, đã sửa ở PR #4).
 - `argint`/`argaddr` trả về **`void`**: phải tự kiểm tra giá trị đối số.
 - Không dereference con trỏ user trong kernel: bitmask gom trong biến kernel rồi `copyout(p->pagetable, dst, (char *)&mask, nbytes)` (trả `-1` nếu địa chỉ user hỏng).
 - **`pgtbltest` truyền `unsigned int abits` (4 byte) với 32 trang.** Nếu luôn `copyout` 8 byte sẽ ghi đè stack của user → chỉ chép đúng `(npages + 7) / 8` byte.
