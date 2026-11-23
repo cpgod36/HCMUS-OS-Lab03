@@ -6,7 +6,15 @@ Câu hỏi: Những system call nào khác trong xv6 có thể được tăng t�
 trang chia sẻ USYSCALL? Giải thích.
 ==========================================================================
 
-TODO (Long)
+`uptime()` có thể được tăng tốc vì nó chỉ trả về số tick kể từ khi
+hệ thống khởi động. Kernel có thể công bố bộ đếm này trong một trang mà
+user chỉ được đọc, rồi cập nhật nó trong ngắt timer mỗi khi tăng ticks.
+Hàm phía user đọc trực tiếp bộ đếm bằng một lần đọc nguyên tử, căn chỉnh
+đúng, để tránh đọc một giá trị đang cập nhật dở. Vì mọi tiến trình dùng
+cùng bộ đếm, có thể ánh xạ một trang vật lý chung cho dữ liệu này.
+
+Các lời gọi có tác dụng phụ, chẳng hạn `fork()` tạo tiến trình hoặc
+`write()` ghi dữ liệu, vẫn cần kernel thực hiện thao tác tương ứng.
 
 ==========================================================================
 Phần 2 (mục 4.2 - In bảng trang) - Phan Chí Cao (24120026)
