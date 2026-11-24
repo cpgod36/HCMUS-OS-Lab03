@@ -78,7 +78,7 @@ sys_pgaccess(void)
   int npages;
   uint64 mask = 0;
   pagetable_t pagetable = myproc()->pagetable;
-  const uint64 accessed = PTE_V | PTE_U | PTE_A;
+  uint64 want = PTE_V | PTE_U | PTE_A;  // valid user page, accessed
 
   argaddr(0, &base);
   argint(1, &npages);
@@ -92,7 +92,7 @@ sys_pgaccess(void)
 
   for(int i = 0; i < npages; i++){
     pte_t *pte = walk(pagetable, base + (uint64)i * PGSIZE, 0);
-    if(pte == 0 || (*pte & accessed) != accessed)
+    if(pte == 0 || (*pte & want) != want)
       continue;
     mask |= 1ULL << i;
     *pte &= ~PTE_A;

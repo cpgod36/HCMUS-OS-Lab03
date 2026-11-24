@@ -6,15 +6,31 @@ Câu hỏi: Những system call nào khác trong xv6 có thể được tăng t�
 trang chia sẻ USYSCALL? Giải thích.
 ==========================================================================
 
-`uptime()` có thể được tăng tốc vì nó chỉ trả về số tick kể từ khi
-hệ thống khởi động. Kernel có thể công bố bộ đếm này trong một trang mà
-user chỉ được đọc, rồi cập nhật nó trong ngắt timer mỗi khi tăng ticks.
-Hàm phía user đọc trực tiếp bộ đếm bằng một lần đọc nguyên tử, căn chỉnh
-đúng, để tránh đọc một giá trị đang cập nhật dở. Vì mọi tiến trình dùng
-cùng bộ đếm, có thể ánh xạ một trang vật lý chung cho dữ liệu này.
+Một system call tăng tốc được bằng trang chỉ đọc kiểu USYSCALL khi nó chỉ
+ĐỌC một giá trị nhỏ, không có tác dụng phụ, và kernel có thể giữ giá trị
+đó luôn đúng trong trang mà không tốn nhiều chi phí. Trong xv6:
 
-Các lời gọi có tác dụng phụ, chẳng hạn `fork()` tạo tiến trình hoặc
-`write()` ghi dữ liệu, vẫn cần kernel thực hiện thao tác tương ứng.
+- uptime(): chỉ trả về số tick kể từ khi hệ thống khởi động (biến toàn
+  cục ticks). Kernel có thể công bố bộ đếm này trong một trang user chỉ
+  được đọc (PTE_R | PTE_U), rồi cập nhật nó trong clockintr() mỗi khi
+  tăng ticks. Vì mọi tiến trình dùng cùng bộ đếm, nên dùng MỘT trang vật
+  lý chung, map ở một địa chỉ ảo cố định trong page table của mọi tiến
+  trình, thay vì đặt ticks vào struct usyscall riêng của từng tiến trình
+  (khi đó mỗi tick kernel phải ghi vào trang của tất cả tiến trình). Trang
+  chung này chỉ được gỡ map (uvmunmap với do_free = 0), không kfree trong
+  freeproc(). ticks là uint 32 bit căn chỉnh nên phía user đọc bằng một
+  lệnh lw là nguyên tử, không đọc phải giá trị đang cập nhật dở.
+
+- sbrk(0): với n = 0, sbrk chỉ trả về kích thước bộ nhớ hiện tại p->sz.
+  Có thể thêm trường sz vào struct usyscall và cập nhật mỗi khi p->sz đổi
+  (growproc(), exec()). Khi n != 0 thì sbrk vẫn phải vào kernel để cấp
+  hoặc giải phóng trang.
+
+Không tăng tốc được: các lời gọi có tác dụng phụ hoặc thay đổi trạng thái
+kernel (fork, exit, wait, kill, write, sbrk(n != 0), ...) vẫn phải để
+kernel thực hiện. fstat() cũng không phù hợp: kết quả phụ thuộc fd và
+inode, có thể bị tiến trình khác thay đổi bất cứ lúc nào, nên kernel không
+thể giữ sẵn một bản sao luôn đúng.
 
 ==========================================================================
 Phần 2 (mục 4.2 - In bảng trang) - Phan Chí Cao (24120026)
@@ -26,7 +42,8 @@ trong output của vmprint() (tham khảo Hình 3.4 sách xv6).
 
 Giá trị PTE 64 bit: bit 0 = V (hợp lệ), 1 = R, 2 = W, 3 = X, 4 = U (user
 được truy cập), 5 = G, 6 = A (đã truy cập), 7 = D (đã ghi), 8-9 dành cho
-phần mềm, từ bit 10 trở lên là số trang vật lý (PPN). pa = (pte >> 10) << 12.
+phần mềm (RSW), bit 10-53 là số trang vật lý (PPN, 44 bit), bit 54-63 dự
+trữ trong Sv39. pa = (pte >> 10) << 12.
 Nên chỉ cần nhìn 10 bit thấp (ví dụ 0x...c17 -> cờ 0x017) để biết quyền.
 
 PTE có V nhưng không có R/W/X là PTE trỏ tới bảng trang cấp dưới (các dòng
@@ -50,25 +67,30 @@ Output có 2 nhánh: nhánh 0 -> 0 (va thấp, phần chương trình) và nhán
  511    | 0x3ffffff000 | 0x00b | V R X (không U)| TRAMPOLINE
 
 - Trang 0 (text): segment LOAD đầu tiên của file ELF user/_init, gồm .text
-  và .rodata (kiểm tra bằng readelf -l). exec() map với quyền R, X, U theo
-  cờ "R E" của segment. Không có W nên chương trình không tự sửa được mã
-  của mình: ghi vào địa chỉ 0 sẽ gây page fault thay vì âm thầm sửa lệnh.
+  và .rodata (kiểm tra bằng readelf -l). exec() nạp segment bằng
+  uvmalloc(), hàm này luôn đặt R và U; flags2perm() chỉ thêm X vì segment
+  có cờ E (segment không có cờ W nên không có PTE_W). Không có W nên
+  chương trình không tự sửa được mã của mình: ghi vào địa chỉ 0 sẽ gây
+  page fault thay vì âm thầm sửa lệnh.
 
 - Trang 1 (data): segment LOAD thứ hai, gồm .data (biến toàn cục có giá
-  trị đầu, ví dụ mảng argv[] = { "sh", 0 } mà init dùng để exec shell) và
-  .bss (biến toàn cục khởi tạo 0, ví dụ base, freep của umalloc.c). Quyền
-  R, W, U, không có X nên không thể nhảy vào dữ liệu để thực thi.
+  trị đầu, ở init là 16 byte của mảng con trỏ argv[] = { "sh", 0 } dùng
+  để exec shell; bản thân chuỗi "sh" nằm ở .rodata trang 0) và .bss (biến
+  toàn cục khởi tạo 0, ví dụ base, freep của umalloc.c; uvmalloc() đã xóa
+  trang về 0 nên .bss đúng bằng 0). Quyền R, W, U, không có X nên không
+  thể nhảy vào dữ liệu để thực thi.
 
 - Trang 2 (guard page): exec() cấp 2 trang ngay trên chương trình, rồi
   uvmclear() xóa bit U của trang thấp hơn. PTE vẫn có V (nên vmprint in
   ra) nhưng user không truy cập được: nếu stack tràn xuống quá 1 trang,
   CPU báo page fault và kernel giết tiến trình, thay vì để stack ghi đè
-  lên data.
+  lên data. copyout()/walkaddr() cũng từ chối trang không có U, nhờ vậy
+  exec() phát hiện được trường hợp đối số quá lớn so với 1 trang stack.
 
 - Trang 3 (user stack): trang còn lại trong 2 trang trên. exec() đã chép
   chuỗi đối số "/init" (do initcode truyền vào) và mảng argv[] vào đỉnh
-  trang này, sp trỏ vào
-  đó. Quyền R, W, U giống data.
+  trang này, sp trỏ vào đó. Quyền R, W, U giống data, không có X nên
+  không thể chạy mã đặt trên stack.
 
 - Trang 509 (USYSCALL, phần 4.1): trang chia sẻ giữa kernel và user, đầu
   trang là struct usyscall chứa pid của tiến trình (init: pid = 1).
@@ -76,19 +98,27 @@ Output có 2 nhánh: nhánh 0 -> 0 (va thấp, phần chương trình) và nhán
   system call, nhưng không ghi được (ghi vào sẽ gây store page fault), nên
   không thể giả mạo pid mà kernel đã ghi.
 
-- Trang 510 (TRAPFRAME): struct trapframe của tiến trình, nơi trampoline
-  lưu 32 thanh ghi user khi vào kernel và đọc lại khi trở về; cũng chứa
-  kernel_satp, kernel_sp, kernel_trap, epc, kernel_hartid. Quyền R, W
-  nhưng không có U: chỉ code ở chế độ supervisor (trampoline) dùng, user
-  không đọc hoặc sửa được.
+- Trang 510 (TRAPFRAME): struct trapframe của tiến trình (kernel/proc.h).
+  uservec trong trampoline lưu 31 thanh ghi user x1-x31 (ra, sp, gp, tp,
+  t0-t6, s0-s11, a0-a7; x0 luôn bằng 0 nên không lưu) vào đây khi vào
+  kernel, userret nạp lại khi trở về user. Trang này cũng chứa
+  kernel_satp, kernel_sp, kernel_trap, kernel_hartid (usertrapret() ghi,
+  uservec đọc) và epc (usertrap() lưu sepc). Quyền R, W, không có X vì đây
+  là dữ liệu. Không có U vì user không được đọc hoặc sửa các giá trị này,
+  và vì ở RISC-V chế độ supervisor không truy cập được trang có U (xv6
+  không bật sstatus.SUM), nên trampoline chạy ở chế độ S chỉ dùng được
+  trang này khi nó không có U. Code C của kernel truy cập trapframe qua
+  p->trapframe (địa chỉ vật lý, kernel map đồng nhất), không qua va
+  TRAPFRAME.
 
 - Trang 511 (TRAMPOLINE): mã của kernel/trampoline.S (uservec, userret).
   pa = 0x80007000 nằm trong ảnh kernel chứ không phải trang do kalloc() cấp
   (các trang khác có pa 0x87f..., gần PHYSTOP, do kalloc() cấp). Cùng một
   trang vật lý được map ở cùng va trong page table của kernel và của mọi
   tiến trình, nên code vẫn chạy tiếp được ngay sau lệnh đổi satp. Quyền
-  R, X, không có W (không ai sửa mã) và không có U (user không gọi thẳng
-  được).
+  R, X, không có W (không ai sửa mã) và không có U: user không nhảy vào
+  được, đồng thời CPU ở chế độ supervisor không bao giờ được thực thi lệnh
+  trên trang có U, nên trampoline bắt buộc phải không có U.
 
 3. Bit A và D
 
@@ -109,3 +139,7 @@ không qua page table của tiến trình, nên cũng không bật A/D.)
     hình trong sách không có trang này.
   + Text và rodata dùng chung trang 0, data và bss dùng chung trang 1 vì
     chương trình init nhỏ (mỗi segment vừa 1 trang).
+  + Stack: Hình 3.4 vẽ thêm argc, con trỏ argv và "return PC" giả trên
+    stack. Bản RISC-V chỉ chép chuỗi "/init" và mảng argv[] = { con trỏ
+    tới "/init", 0 } lên đỉnh stack; argc được trả qua a0 (giá trị trả về
+    của exec) và argv qua trapframe->a1 (exec.c).
