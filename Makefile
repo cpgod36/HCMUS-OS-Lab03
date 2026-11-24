@@ -234,7 +234,8 @@ endif
 ifeq ($(LAB),pgtbl)
 UPROGS += \
 	$U/_pgtbltest\
-	$U/_pgaccesstest
+	$U/_pgaccesstest\
+	$U/_usyscalltest
 endif
 
 ifeq ($(LAB),lock)
