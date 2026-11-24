@@ -18,6 +18,7 @@ test_accesses(char *buf)
 
   check(pgaccess(buf, 64, &mask) == 0, "initial scan of 64 pages");
   buf[0] = 42;
+  // sbrk memory is zeroed by uvmalloc(), so this read sees 0.
   check(*(volatile char *)(buf + 8 * PGSIZE) == 0, "read a fresh page");
   buf[63 * PGSIZE] = 42;
   check(pgaccess(buf + 1, 64, &mask) == 0 &&
@@ -49,6 +50,7 @@ test_ranges(char *buf)
   check(pgaccess(buf, 65, &mask) == -1, "more than 64 pages");
   check(pgaccess((void *)MAXVA, 1, &mask) == -1, "base at MAXVA");
   check(pgaccess((void *)(MAXVA - 1), 2, &mask) == -1, "range past MAXVA");
+  check(pgaccess((void *)-PGSIZE, 1, &mask) == -1, "base wraps past 2^64");
   check(pgaccess((void *)(MAXVA - 1), 1, &mask) == 0 && mask == 0,
         "range ending at MAXVA with a supervisor-only page");
 
