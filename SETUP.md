@@ -182,9 +182,18 @@ Như LAB1/LAB2: chỉ có hàm trong `user/user.h`; `printf` không có `%c`, kh
 
 ## 8. Nộp bài (nhóm trưởng làm)
 
+**Làm trong WSL**, trên cây đã commit hết (`git status` sạch):
+
 ```bash
 git checkout pgtbl && git pull
-git diff base -- . ':(exclude)docs' ':(exclude)SETUP.md' > 24120026_24120088_24120110.patch
 make clean
-# zip: 24120026_24120088_24120110.zip gồm: 24120026_24120088_24120110_Report.pdf + .patch + source zip
+mkdir -p ../submit
+# patch: ghi ra NGOÀI repo; `git diff` trần sẽ rỗng vì mọi thứ đã commit
+git diff base -- . ':(exclude)docs' ':(exclude)SETUP.md' > ../submit/24120026_24120088_24120110.patch
+# source zip: dùng git archive (đúng trạng thái make clean, không lẫn xv6.out,
+# __pycache__, .git, docs/, SETUP.md) và GIỮ quyền thực thi của grade-lab-pgtbl
+git archive --format=zip --prefix=xv6-labs-2023/ -o ../submit/xv6-labs-2023.zip HEAD -- . ':(exclude)docs' ':(exclude)SETUP.md'
+# zip nộp: 24120026_24120088_24120110.zip gồm _Report.pdf + .patch + xv6-labs-2023.zip
 ```
+
+**Không** nén thư mục bằng Explorer/`Compress-Archive` của Windows: zip sẽ mất bit thực thi của `grade-lab-pgtbl` và `make grade` trên máy chấm báo `Permission denied`.
