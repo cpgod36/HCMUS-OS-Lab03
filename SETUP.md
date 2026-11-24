@@ -189,7 +189,7 @@ git checkout pgtbl && git pull
 make clean
 mkdir -p ../submit
 # patch: ghi ra NGOÀI repo; `git diff` trần sẽ rỗng vì mọi thứ đã commit
-git diff base -- . ':(exclude)docs' ':(exclude)SETUP.md' > ../submit/24120026_24120088_24120110.patch
+git diff base HEAD -- . ':(exclude)docs' ':(exclude)SETUP.md' > ../submit/24120026_24120088_24120110.patch
 # source zip: dùng git archive (đúng trạng thái make clean, không lẫn xv6.out,
 # __pycache__, .git, docs/, SETUP.md) và GIỮ quyền thực thi của grade-lab-pgtbl
 git archive --format=zip --prefix=xv6-labs-2023/ -o ../submit/xv6-labs-2023.zip HEAD -- . ':(exclude)docs' ':(exclude)SETUP.md'
