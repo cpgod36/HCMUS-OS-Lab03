@@ -22,8 +22,8 @@ Một system call tăng tốc được bằng trang chỉ đọc kiểu USYSCALL
   lệnh lw là nguyên tử, không đọc phải giá trị đang cập nhật dở.
 
 - sbrk(0): với n = 0, sbrk chỉ trả về kích thước bộ nhớ hiện tại p->sz.
-  Có thể thêm trường sz vào struct usyscall và cập nhật mỗi khi p->sz đổi
-  (growproc(), exec()). Khi n != 0 thì sbrk vẫn phải vào kernel để cấp
+  Có thể thêm trường sz vào struct usyscall và cập nhật ở mọi chỗ gán p->sz
+  (userinit(), fork(), growproc(), exec()). Khi n != 0 thì sbrk vẫn phải vào kernel để cấp
   hoặc giải phóng trang.
 
 Không tăng tốc được: các lời gọi có tác dụng phụ hoặc thay đổi trạng thái
@@ -84,8 +84,9 @@ Output có 2 nhánh: nhánh 0 -> 0 (va thấp, phần chương trình) và nhán
   uvmclear() xóa bit U của trang thấp hơn. PTE vẫn có V (nên vmprint in
   ra) nhưng user không truy cập được: nếu stack tràn xuống quá 1 trang,
   CPU báo page fault và kernel giết tiến trình, thay vì để stack ghi đè
-  lên data. copyout()/walkaddr() cũng từ chối trang không có U, nhờ vậy
-  exec() phát hiện được trường hợp đối số quá lớn so với 1 trang stack.
+  lên data. copyout() cũng từ chối trang này (copyout chỉ ghi vào trang có
+  đủ V, U, W); ngoài ra exec() kiểm tra sp < stackbase trước mỗi lần chép
+  nên phát hiện đối số quá lớn so với 1 trang stack ngay từ đầu.
 
 - Trang 3 (user stack): trang còn lại trong 2 trang trên. exec() đã chép
   chuỗi đối số "/init" (do initcode truyền vào) và mảng argv[] vào đỉnh
@@ -125,13 +126,14 @@ Output có 2 nhánh: nhánh 0 -> 0 (va thấp, phần chương trình) và nhán
 Không trang lá nào có bit A (0x40) hay D (0x80). vmprint() chạy bên trong
 exec(), ngay sau khi page table mới được tạo và trước khi init quay về user
 mode với page table này. Phần cứng chưa đi qua page table này lần nào nên
-chưa bật A/D. (Kernel ghi dữ liệu vào các trang này qua địa chỉ vật lý,
-không qua page table của tiến trình, nên cũng không bật A/D.)
+chưa bật A/D. (Kernel ghi dữ liệu vào các trang này qua ánh xạ đồng nhất
+của page table kernel, không qua page table của tiến trình, nên cũng không
+bật A/D.)
 
 4. So với Hình 3.4 của sách xv6
 
 - Giống: text ở va 0, data ở trên text, guard page rồi stack ở trên data;
-  trapframe và trampoline ở đỉnh, đều không có U.
+  trapframe và trampoline ở đỉnh (sách nêu trampoline không có PTE_U).
 - Khác:
   + Không có heap: init chưa gọi sbrk() tại thời điểm in, p->sz = 0x4000
     (4 trang).
