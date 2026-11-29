@@ -8,7 +8,8 @@ trang chia sẻ USYSCALL? Giải thích.
 
 Một system call tăng tốc được bằng trang chỉ đọc kiểu USYSCALL khi nó chỉ
 ĐỌC một giá trị nhỏ, không có tác dụng phụ, và kernel có thể giữ giá trị
-đó luôn đúng trong trang mà không tốn nhiều chi phí. Trong xv6:
+đó luôn đúng trong trang mà không tốn nhiều chi phí. Hai ví dụ điển hình
+trong xv6:
 
 - uptime(): chỉ trả về số tick kể từ khi hệ thống khởi động (biến toàn
   cục ticks). Kernel có thể công bố bộ đếm này trong một trang user chỉ
@@ -19,12 +20,14 @@ Một system call tăng tốc được bằng trang chỉ đọc kiểu USYSCALL
   (khi đó mỗi tick kernel phải ghi vào trang của tất cả tiến trình). Trang
   chung này chỉ được gỡ map (uvmunmap với do_free = 0), không kfree trong
   freeproc(). ticks là uint 32 bit căn chỉnh nên phía user đọc bằng một
-  lệnh lw là nguyên tử, không đọc phải giá trị đang cập nhật dở.
+  lệnh nạp 32 bit là nguyên tử, không đọc phải giá trị đang cập nhật dở.
+  Phía user phải đọc qua con trỏ volatile, nếu không trình biên dịch có
+  thể giữ giá trị cũ trong thanh ghi và không đọc lại trang.
 
 - sbrk(0): với n = 0, sbrk chỉ trả về kích thước bộ nhớ hiện tại p->sz.
-  Có thể thêm trường sz vào struct usyscall và cập nhật ở mọi chỗ gán p->sz
-  (userinit(), fork(), growproc(), exec()). Khi n != 0 thì sbrk vẫn phải vào kernel để cấp
-  hoặc giải phóng trang.
+  Có thể thêm trường sz vào struct usyscall và cập nhật ở mọi chỗ gán
+  p->sz (userinit(), fork(), growproc(), exec()). Khi n != 0 thì sbrk vẫn
+  phải vào kernel để cấp hoặc giải phóng trang.
 
 Không tăng tốc được: các lời gọi có tác dụng phụ hoặc thay đổi trạng thái
 kernel (fork, exit, wait, kill, write, sbrk(n != 0), ...) vẫn phải để
